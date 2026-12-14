@@ -2058,7 +2058,7 @@ function buildImputarLista(){
       if(k!==actual){
         actual=k;
         const g=idx.filter(j=>clave(j)===k);
-        html+=`<div class="imp-grupo"><span><strong>${k}</strong> · ${g.length} registro${g.length===1?'':'s'} · $${fmt2(g.reduce((a,j)=>a+(registros[j].total||0),0))}</span><a onclick="impSelIdx('${g.join(',')}')">tildar estos ${g.length}</a></div>`;
+        html+=`<div class="imp-grupo"><span><strong>${k}</strong> · ${g.length} registro${g.length===1?'':'s'} · $${fmt2(g.filter(j=>vale(registros[j])).reduce((a,j)=>a+(registros[j].total||0),0))}</span><a onclick="impSelIdx('${g.join(',')}')">tildar estos ${g.length}</a></div>`;
       }
       html+=impFilaHTML(i);
     });
@@ -2443,7 +2443,7 @@ async function toggleActivo(n){
 function abrirValidar(nombre){
   validarNombre=nombre;
   const recs=registros.filter(r=>r.nombre===nombre);
-  document.getElementById('validar-info').innerHTML=`<strong>${nombre}</strong><br>Tiene ${recs.length} registro(s) pendiente(s) · Total: $${fmt2(recs.reduce((a,r)=>a+(r.total||0),0))}`;
+  document.getElementById('validar-info').innerHTML=`<strong>${nombre}</strong><br>Tiene ${recs.length} registro(s) pendiente(s) · Total: $${fmt2(recs.filter(vale).reduce((a,r)=>a+(r.total||0),0))}`;
   document.getElementById('v-nombre').value=nombre;
   document.getElementById('modal-validar').style.display='flex';
 }
@@ -2613,7 +2613,7 @@ function ppRender(){
   lista.forEach(t => (personas[ppGK(t)] = personas[ppGK(t)] || []).push(t));
   const orden = Object.keys(personas).map(n => {
     const ts = personas[n].sort((a,b) => a.fecha.localeCompare(b.fecha) || String(a.desde).localeCompare(String(b.desde)));
-    return {n, ts, pend: ts.filter(t => t.estado === 'PENDIENTE').length, total: ts.reduce((a,t) => a + t.total, 0), sol: ts.some(t => solapan.has(t.id))};
+    return {n, ts, pend: ts.filter(t => t.estado === 'PENDIENTE').length, total: ts.filter(t => t.estado !== 'RECHAZADO' || (typeof ppEstado !== 'undefined' && ppEstado === 'RECHAZADO')).reduce((a,t) => a + t.total, 0), sol: ts.some(t => solapan.has(t.id))};
   }).sort((a,b) => b.pend - a.pend || a.n.localeCompare(b.n));
   cont.innerHTML = orden.map(p => ppPersonaHTML(p, solapan)).join('');
 }
@@ -2840,7 +2840,7 @@ async function buildTendencias(){
       todos = todos.concat(regs);
     }
   }
-  const validos = todos.filter(r => r["Sin Validar"]!=="SI" && r["Caso Especial"]!=="SI");
+  const validos = todos.filter(r => r["Sin Validar"]!=="SI" && r["Caso Especial"]!=="SI" && r["Aprobado Jefe"]!=="RECHAZADO"); // rechazadas no suman
   const excluidosEspeciales = todos.filter(r => r["Caso Especial"]==="SI");
 
   if(!validos.length){
@@ -3633,7 +3633,7 @@ function abrirDetallPersona(nombre, teatroPersona, filtroActivo) {
   // persona AMBOS no debe mostrar sus tickets MET al mirarla desde PLP.
   let tickets = registros.filter(r => r.nombre === nombre && r.fecha?.startsWith(mk));
   if (filtroActivo) tickets = tickets.filter(r => r.teatro === filtroActivo);
-  const total = tickets.reduce((a,r) => a + (r.total||0), 0);
+  const total = tickets.filter(vale).reduce((a,r) => a + (r.total||0), 0); // rechazadas se listan pero no suman
 
   const etiquetaTeatro = filtroActivo || teatroPersona;
   document.getElementById('detalle-persona-titulo').textContent = nombre;
