@@ -918,7 +918,9 @@ function cantTicket(r){
 function ordenTicket(a,b){return String(a.fecha).localeCompare(String(b.fecha))||String(a.horaDesde).localeCompare(String(b.horaDesde));}
 function horasDe(r){return (r.horas!=null&&r.horas!=='')?(Number(r.horas)||0):0;}
 function fmtHs(h){return `${String(Math.round(h*100)/100).replace('.',',')} hs`;}
-function sinAnulados(rs){return rs.filter(r=>(r.total||0)!==0);} // los anulados ($0) no se listan afuera
+// Una HE rechazada (por el jefe o por coordinación) no se paga ni se cobra: no suma en ningún total, consolidado, mail ni cierre. Se sigue viendo en Aprobaciones y en el estado de la persona.
+function vale(r){return r.aprobJefe!=='RECHAZADO';}
+function sinAnulados(rs){return rs.filter(r=>(r.total||0)!==0&&vale(r));} // los anulados ($0) y los rechazados no se listan afuera
 // Cuerpo de mail: corto y legible. Por persona (horas y monto del total) y,
 // debajo, cada HE con fecha, horario, horas y monto. El "por qué" (lugar,
 // tipo, tarea realizada) va en la ficha adjunta, no en el cuerpo.
@@ -1554,7 +1556,7 @@ function buildMetrics(){
   const conCarga=new Set(delMes.map(r=>r.nombre)).size;
   const totalActivos=PERSONAL.filter(p=>p.activo&&p.validado).length;
   const faltantes=PERSONAL.filter(p=>p.activo&&p.validado&&!delMes.some(r=>normNombre(r.nombre)===normNombre(p.n))).length;
-  const total=delMes.reduce((a,r)=>a+(r.total||0),0);
+  const total=delMes.filter(vale).reduce((a,r)=>a+(r.total||0),0);
   const sinVal=registros.filter(r=>{
     const enNomina=PERSONAL.some(p=>p.activo&&p.validado&&p.n===r.nombre);
     return !enNomina;
@@ -1630,7 +1632,7 @@ function buildEstado(){
   let rows=PERSONAL.filter(p=>p.activo&&p.validado).map(p=>{
     const delMesPersona=registros.filter(r=>r.fecha?.startsWith(mk)&&normNombre(r.nombre)===normNombre(p.n));
     const delMes=teatroActivo?delMesPersona.filter(r=>r.teatro===teatroActivo):delMesPersona;
-    const total=delMes.reduce((a,r)=>a+(r.total||0),0);
+    const total=delMes.filter(vale).reduce((a,r)=>a+(r.total||0),0);
     const sorted=delMes.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha));
     const ultimo=sorted.length?sorted[0].fecha:null;
     const al=evalAlerta(p.n,p.areas[0],delMes,hoy);
@@ -1676,7 +1678,7 @@ function buildEstado(){
       const nombreOriginal=recs[0]?.nombre||nk;
       const areaDetectada=(recs[0]?.areas||['?'])[0]||'?';
       const teatroDetectado=recs[0]?.teatro||'?';
-      const total=recs.reduce((a,r)=>a+(r.total||0),0);
+      const total=recs.filter(vale).reduce((a,r)=>a+(r.total||0),0);
       rows.push({
         p:{n:nombreOriginal,areas:[areaDetectada],teatro:teatroDetectado,jefe:false,validado:false,activo:true},
         delMes:recs,total,ultimo:null,al:null,sinValidar:true
@@ -1771,7 +1773,7 @@ function getAlertasList(){
   const alerts=[];
   PERSONAL.filter(p=>p.activo&&p.validado).forEach(p=>{
     const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&normNombre(r.nombre)===normNombre(p.n));
-    const total=delMes.reduce((a,r)=>a+(r.total||0),0);
+    const total=delMes.filter(vale).reduce((a,r)=>a+(r.total||0),0);
     const al=evalAlerta(p.n,p.areas[0],delMes,hoy);
     const key=`al_${p.n}`;
     if(al)alerts.push({...al,nombre:p.n,area:(p.areas||[]).join('+'),teatro:p.teatro,key,extra:`Acumulado: $${fmt2(total)}`,link:'estado'});
@@ -1845,7 +1847,7 @@ function poblarFiltrosConsolidado(){
 // construir la vista y para exportar exactamente lo que se está viendo.
 function registrosConsolidadoFiltrados(){
   const mk=PERIODO;
-  return registros.filter(r=>r.fecha?.startsWith(mk)&&pasaFiltroConsolid(r));
+  return registros.filter(r=>r.fecha?.startsWith(mk)&&vale(r)&&pasaFiltroConsolid(r));
 }
 // Los filtros del consolidado (tipo, obra, persona, área) sin el del mes:
 // la ficha a medida los usa también para traer días de otros meses.
@@ -2265,7 +2267,7 @@ function guardarImput(){buildAll();alert('Los cambios de imputación ya se guard
 // ════════════════════════════════════════════
 function buildMails(){
   const hoy=new Date();const mk=PERIODO;
-  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar);
+  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar&&vale(r));
   const mesNom=mkNombre(mk);
   const totGen=delMes.reduce((a,r)=>a+(r.total||0),0);
   // Lo que asume la sala no cuenta como propia ni se le descuenta al tercero
@@ -3429,7 +3431,7 @@ function buildCierreMes(){
 }
 
 function renderCierreCard(teatro, mk, mesNom, hoy){
-  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar&&r.teatro===teatro);
+  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar&&vale(r)&&r.teatro===teatro);
   const totalActivos=PERSONAL.filter(p=>p.activo&&p.validado&&(p.teatro===teatro||p.teatro==='AMBOS')).length;
   const conCarga=new Set(delMes.map(r=>r.nombre)).size;
   const sinCarga=totalActivos-conCarga;
@@ -3590,7 +3592,7 @@ async function confirmarCierreMes(teatro){
   if(mk>=mkHoy() && !confirm(`ATENCIÓN: ${mesNom} todavía no terminó.\n\nSi lo cerrás ahora, lo que falta del mes queda afuera y nadie va a poder corregir lo ya cargado.\n\n¿Seguro que querés cerrar ${mesNom} antes de tiempo?`))return;
   if(!confirm(`¿Confirmar cierre de ${teatroLbl} — ${mesNom}?\n\nLos registros de ese teatro y mes quedarán bloqueados para edición.`))return;
 
-  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar&&r.teatro===teatro);
+  const delMes=registros.filter(r=>r.fecha?.startsWith(mk)&&!r.sinValidar&&vale(r)&&r.teatro===teatro);
   const total=delMes.reduce((a,r)=>a+(r.total||0),0);
   const personas=new Set(delMes.map(r=>r.nombre)).size;
   const fechaCierre=hoy.toLocaleDateString('sv-SE');
